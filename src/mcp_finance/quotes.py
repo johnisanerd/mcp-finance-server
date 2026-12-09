@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import time
 from dataclasses import asdict, dataclass, replace
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal
 
 import anyio
 import yfinance as yf
+
+# yfinance writes its ticker-timezone and cookie caches under the user cache dir, which is
+# read-only on Vercel. Point them at the temp dir (/tmp on Vercel) before any fetch runs.
+yf.set_tz_cache_location(str(Path(tempfile.gettempdir()) / "py-yfinance"))
 
 DEFAULT_CACHE_TTL_SECONDS = 60.0
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-^]{1,12}$")

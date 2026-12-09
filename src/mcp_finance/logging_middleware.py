@@ -17,6 +17,8 @@ if not logger.handlers:
     _handler.setFormatter(logging.Formatter("%(message)s"))
     logger.addHandler(_handler)
     logger.setLevel(logging.INFO)
+    # Hosts such as Vercel attach a root handler; propagating would print every audit line twice.
+    logger.propagate = False
 
 
 class MCPRequestLoggingMiddleware:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -18,6 +19,34 @@ COMMON_HEADERS = {
 }
 
 
+@pytest.fixture
+def audit_caplog(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureFixture]:
+    """Capture audit records, which do not propagate to the root logger."""
+    audit_logger = logging.getLogger("mcp_finance.audit")
+    audit_logger.addHandler(caplog.handler)
+    yield caplog
+    audit_logger.removeHandler(caplog.handler)
+
+
+def test_audit_records_do_not_propagate_to_root_logger() -> None:
+    """Each audit line must be printed once; a root handler would print it twice on Vercel."""
+    seen: list[logging.LogRecord] = []
+
+    class _CollectHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record)
+
+    collector = _CollectHandler()
+    root = logging.getLogger()
+    root.addHandler(collector)
+    try:
+        logging.getLogger("mcp_finance.audit").info("probe")
+    finally:
+        root.removeHandler(collector)
+
+    assert seen == []
+
+
 def _meta_2026() -> dict[str, Any]:
     return {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -28,7 +57,7 @@ def _meta_2026() -> dict[str, Any]:
 @pytest.mark.anyio
 async def test_get_quote_tool_via_mcp_and_audit_log(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    audit_caplog: pytest.LogCaptureFixture,
 ) -> None:
     fake_quote = QuoteResult(
         symbol="AAPL",
@@ -53,7 +82,7 @@ async def test_get_quote_tool_via_mcp_and_audit_log(
     monkeypatch.setattr("mcp_finance.server.get_quote_data", fake_get_quote_data)
 
     app = create_asgi_app()
-    with caplog.at_level(logging.INFO, logger="mcp_finance.audit"):
+    with audit_caplog.at_level(logging.INFO, logger="mcp_finance.audit"):
         async with (
             app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
             httpx.AsyncClient(
@@ -101,7 +130,9 @@ async def test_get_quote_tool_via_mcp_and_audit_log(
     assert body["structuredContent"]["symbol"] == "AAPL"
     assert body["structuredContent"]["price"] == 215.0
 
-    entries = [json.loads(rec.message) for rec in caplog.records if rec.name == "mcp_finance.audit"]
+    entries = [
+        json.loads(rec.message) for rec in audit_caplog.records if rec.name == "mcp_finance.audit"
+    ]
     assert len(entries) == 2
     assert entries[0]["mcp_method"] == "tools/list"
     assert "timestamp" in entries[0]
