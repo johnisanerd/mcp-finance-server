@@ -1,7 +1,9 @@
-"""End-to-end ASGI tests for MCP get_quote and get_historical_prices."""
+"""End-to-end ASGI tests for MCP get_quote, get_historical_prices, and audit logging."""
 
 from __future__ import annotations
 
+import json
+import logging
 from typing import Any
 
 import httpx
@@ -24,7 +26,10 @@ def _meta_2026() -> dict[str, Any]:
 
 
 @pytest.mark.anyio
-async def test_get_quote_tool_via_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_quote_tool_via_mcp_and_audit_log(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     fake_quote = QuoteResult(
         symbol="AAPL",
         price=215.0,
@@ -48,36 +53,62 @@ async def test_get_quote_tool_via_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("mcp_finance.server.get_quote_data", fake_get_quote_data)
 
     app = create_asgi_app()
-    async with (
-        app.router.lifespan_context(app),  # type: ignore[attr-defined]
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://127.0.0.1",
-        ) as client,
-    ):
-        r_call = await client.post(
-            "/api/mcp",
-            headers={
-                **COMMON_HEADERS,
-                "MCP-Protocol-Version": "2026-07-28",
-                "MCP-Method": "tools/call",
-                "MCP-Name": "get_quote",
-            },
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "get_quote",
-                    "arguments": {"symbol": "AAPL"},
-                    "_meta": _meta_2026(),
+    with caplog.at_level(logging.INFO, logger="mcp_finance.audit"):
+        async with (
+            app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://127.0.0.1",
+            ) as client,
+        ):
+            r_list = await client.post(
+                "/api/mcp",
+                headers={
+                    **COMMON_HEADERS,
+                    "MCP-Protocol-Version": "2026-07-28",
+                    "MCP-Method": "tools/list",
                 },
-            },
-        )
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/list",
+                    "params": {"_meta": _meta_2026()},
+                },
+            )
+            r_call = await client.post(
+                "/api/mcp",
+                headers={
+                    **COMMON_HEADERS,
+                    "MCP-Protocol-Version": "2026-07-28",
+                    "MCP-Method": "tools/call",
+                    "MCP-Name": "get_quote",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "get_quote",
+                        "arguments": {"symbol": "AAPL"},
+                        "_meta": _meta_2026(),
+                    },
+                },
+            )
+
+    assert r_list.status_code == 200
     assert r_call.status_code == 200
     body = r_call.json()["result"]
     assert body["structuredContent"]["symbol"] == "AAPL"
     assert body["structuredContent"]["price"] == 215.0
+
+    entries = [json.loads(rec.message) for rec in caplog.records if rec.name == "mcp_finance.audit"]
+    assert len(entries) == 2
+    assert entries[0]["mcp_method"] == "tools/list"
+    assert "timestamp" in entries[0]
+    assert entries[1]["mcp_method"] == "tools/call"
+    assert entries[1]["tool"] == "get_quote"
+    assert entries[1]["arguments"] == {"symbol": "AAPL"}
+    assert entries[1]["status_code"] == 200
 
 
 @pytest.mark.anyio
@@ -109,7 +140,7 @@ async def test_get_historical_prices_tool_via_mcp(monkeypatch: pytest.MonkeyPatc
 
     app = create_asgi_app()
     async with (
-        app.router.lifespan_context(app),  # type: ignore[attr-defined]
+        app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://127.0.0.1",

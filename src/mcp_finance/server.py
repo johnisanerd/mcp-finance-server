@@ -9,6 +9,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
+from mcp_finance.logging_middleware import MCPRequestLoggingMiddleware
 from mcp_finance.quotes import (
     HistoricalResult,
     Interval,
@@ -153,9 +154,10 @@ def create_asgi_app(
         enable_dns_rebinding_protection=True,
         allowed_hosts=allowed_hosts if allowed_hosts is not None else build_allowed_hosts(),
     )
-    return mcp.streamable_http_app(
+    starlette_app = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
         streamable_http_path=streamable_http_path,
         transport_security=security,
     )
+    return MCPRequestLoggingMiddleware(starlette_app)
