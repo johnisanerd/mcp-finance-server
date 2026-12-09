@@ -90,6 +90,15 @@ def load_skills(skills_dir: Path = DEFAULT_SKILLS_DIR) -> dict[str, LoadedSkill]
     return loaded
 
 
+def get_skill_version(skills_dir: Path = DEFAULT_SKILLS_DIR) -> str:
+    """Return the version string of the first bundled skill, or `'0.1.0'` if none."""
+    for item in load_skills(skills_dir).values():
+        version = item.skill.frontmatter.get("version")
+        if version:
+            return str(version)
+    return "0.1.0"
+
+
 def build_skills_extension(skills_dir: Path = DEFAULT_SKILLS_DIR) -> Skills:
     """Create the SEP-2640 `Skills` extension backed by `skills_dir`."""
     skills_by_uri = load_skills(skills_dir)
