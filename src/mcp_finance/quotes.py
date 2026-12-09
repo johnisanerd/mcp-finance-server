@@ -1,8 +1,7 @@
-"""Market quote and historical price fetching with yfinance primary and Alpha Vantage fallback."""
+"""Market quote and historical price fetching via yfinance."""
 
 from __future__ import annotations
 
-import os
 import re
 import time
 from dataclasses import asdict, dataclass, replace
@@ -10,12 +9,9 @@ from datetime import date
 from typing import Any, Literal
 
 import anyio
-import httpx
 import yfinance as yf
 
-ALPHA_VANTAGE_URL = "https://www.alphavantage.co/query"
 DEFAULT_CACHE_TTL_SECONDS = 60.0
-DEFAULT_TIMEOUT_SECONDS = 8.0
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-^]{1,12}$")
 
 Period = Literal["1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"]
@@ -25,7 +21,7 @@ _INTRADAY_INTERVALS = {"1m", "5m", "15m", "30m", "1h"}
 
 
 class QuoteError(RuntimeError):
-    """Raised when market data cannot be fetched from any configured provider."""
+    """Raised when market data cannot be fetched."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,111 +274,19 @@ async def fetch_historical_yfinance(
     )
 
 
-async def fetch_alpha_vantage(
-    symbol: str,
-    api_key: str,
-    client: httpx.AsyncClient,
-) -> QuoteResult:
-    """Fetch recent daily bars from Alpha Vantage's `TIME_SERIES_DAILY` endpoint."""
-    try:
-        response = await client.get(
-            ALPHA_VANTAGE_URL,
-            params={
-                "function": "TIME_SERIES_DAILY",
-                "symbol": symbol,
-                "outputsize": "compact",
-                "apikey": api_key,
-            },
-        )
-    except httpx.HTTPError as exc:
-        raise QuoteError(f"Alpha Vantage request failed for {symbol}: {exc}") from exc
-
-    if response.status_code != 200:
-        raise QuoteError(f"Alpha Vantage returned HTTP {response.status_code} for {symbol}")
-
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise QuoteError(f"Alpha Vantage returned non-JSON response for {symbol}") from exc
-
-    if "Error Message" in payload:
-        raise QuoteError(f"Alpha Vantage error for {symbol}: {payload['Error Message']}")
-    if "Note" in payload or "Information" in payload:
-        msg = payload.get("Note") or payload.get("Information")
-        raise QuoteError(f"Alpha Vantage rate/info notice: {msg}")
-
-    series = payload.get("Time Series (Daily)")
-    if not isinstance(series, dict) or not series:
-        raise QuoteError(f"Alpha Vantage returned no daily series for {symbol}")
-
-    recent_dates = sorted(series.keys())[-5:]
-    bars: list[DailyBar] = []
-    for date_str in recent_dates:
-        row = series[date_str]
-        bars.append(
-            DailyBar(
-                date=date_str,
-                open=_round_opt(_float_opt(row.get("1. open"))),
-                high=_round_opt(_float_opt(row.get("2. high"))),
-                low=_round_opt(_float_opt(row.get("3. low"))),
-                close=_round_opt(_float_opt(row.get("4. close"))),
-                volume=int(row["5. volume"]) if row.get("5. volume") is not None else None,
-            )
-        )
-
-    latest_close = next((bar.close for bar in reversed(bars) if bar.close is not None), None)
-    if latest_close is None:
-        raise QuoteError(f"Alpha Vantage returned no closing price for {symbol}")
-
-    return QuoteResult(
-        symbol=symbol,
-        price=latest_close,
-        currency="USD",
-        source="alpha_vantage",
-        bars=bars,
-    )
-
-
 async def get_quote_data(
     symbol: str,
     *,
     cache: TTLCache[QuoteResult] | None = None,
-    client: httpx.AsyncClient | None = None,
-    alpha_vantage_api_key: str | None = None,
 ) -> QuoteResult:
-    """Fetch a stock quote using `yfinance` first, falling back to Alpha Vantage."""
+    """Fetch a stock quote via `yfinance` with in-memory TTL caching."""
     ticker = normalize_symbol(symbol)
     active_cache = cache if cache is not None else _DEFAULT_QUOTE_CACHE
     cached = active_cache.get(ticker)
     if cached is not None:
         return replace(cached, cached=True)
 
-    api_key = (
-        alpha_vantage_api_key
-        if alpha_vantage_api_key is not None
-        else os.environ.get("ALPHAVANTAGE_API_KEY", "").strip()
-    )
-
-    try:
-        result = await fetch_yahoo_yfinance(ticker)
-    except QuoteError as yahoo_err:
-        if not api_key:
-            raise QuoteError(
-                f"{yahoo_err}; Alpha Vantage fallback unavailable (ALPHAVANTAGE_API_KEY not set)"
-            ) from yahoo_err
-
-        owns_client = client is None
-        active_client = (
-            client if client is not None else httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
-        )
-        try:
-            result = await fetch_alpha_vantage(ticker, api_key, active_client)
-        except QuoteError as av_err:
-            raise QuoteError(f"{yahoo_err}; fallback failed: {av_err}") from av_err
-        finally:
-            if owns_client:
-                await active_client.aclose()
-
+    result = await fetch_yahoo_yfinance(ticker)
     active_cache.set(ticker, result)
     return result
 

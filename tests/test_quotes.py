@@ -1,8 +1,7 @@
-"""Tests for quote and historical price fetching, caching, and fallback."""
+"""Tests for quote and historical price fetching and caching."""
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from mcp_finance.quotes import (
@@ -14,25 +13,6 @@ from mcp_finance.quotes import (
     get_historical_data,
     get_quote_data,
 )
-
-ALPHA_VANTAGE_SAMPLE = {
-    "Time Series (Daily)": {
-        "2026-12-07": {
-            "1. open": "210.0",
-            "2. high": "212.0",
-            "3. low": "209.5",
-            "4. close": "211.2",
-            "5. volume": "41000000",
-        },
-        "2026-12-08": {
-            "1. open": "211.0",
-            "2. high": "213.0",
-            "3. low": "210.5",
-            "4. close": "212.5",
-            "5. volume": "39000000",
-        },
-    }
-}
 
 
 @pytest.mark.anyio
@@ -62,8 +42,8 @@ async def test_yfinance_primary_and_cache(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("mcp_finance.quotes.fetch_yahoo_yfinance", fake_yfinance)
 
     cache: TTLCache[QuoteResult] = TTLCache(ttl_seconds=60.0)
-    first = await get_quote_data("aapl", cache=cache, alpha_vantage_api_key="")
-    second = await get_quote_data("AAPL", cache=cache, alpha_vantage_api_key="")
+    first = await get_quote_data("aapl", cache=cache)
+    second = await get_quote_data("AAPL", cache=cache)
 
     assert calls == 1
     assert first.source == "yfinance"
@@ -72,47 +52,6 @@ async def test_yfinance_primary_and_cache(monkeypatch: pytest.MonkeyPatch) -> No
     assert len(first.bars) == 1
     assert second.cached is True
     assert second.price == 212.5
-
-
-@pytest.mark.anyio
-async def test_yfinance_error_falls_back_to_alpha_vantage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def failing_yfinance(symbol: str) -> QuoteResult:
-        raise QuoteError("Yahoo (yfinance) failed for AAPL: YFRateLimitError: Too Many Requests")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert "alphavantage.co" in request.url.host
-        return httpx.Response(200, json=ALPHA_VANTAGE_SAMPLE)
-
-    monkeypatch.setattr("mcp_finance.quotes.fetch_yahoo_yfinance", failing_yfinance)
-
-    cache: TTLCache[QuoteResult] = TTLCache(ttl_seconds=60.0)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        quote = await get_quote_data(
-            "AAPL",
-            cache=cache,
-            client=client,
-            alpha_vantage_api_key="demo-key",
-        )
-
-    assert quote.source == "alpha_vantage"
-    assert quote.price == 212.5
-    assert len(quote.bars) == 2
-
-
-@pytest.mark.anyio
-async def test_yfinance_error_without_fallback_key_raises_clear_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def failing_yfinance(symbol: str) -> QuoteResult:
-        raise QuoteError("Yahoo (yfinance) failed for AAPL: YFRateLimitError: Too Many Requests")
-
-    monkeypatch.setattr("mcp_finance.quotes.fetch_yahoo_yfinance", failing_yfinance)
-
-    cache: TTLCache[QuoteResult] = TTLCache(ttl_seconds=60.0)
-    with pytest.raises(QuoteError, match="YFRateLimitError.*ALPHAVANTAGE_API_KEY not set"):
-        await get_quote_data("AAPL", cache=cache, alpha_vantage_api_key="")
 
 
 @pytest.mark.anyio

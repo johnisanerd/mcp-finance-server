@@ -76,8 +76,7 @@ def build_mcp_server(
     async def get_quote(symbol: str) -> dict[str, Any]:
         """Get the latest stock price and recent 5-day daily OHLCV bars for a ticker symbol.
 
-        Uses `yfinance` as the primary source and optionally falls back to Alpha Vantage
-        when `ALPHAVANTAGE_API_KEY` is configured.
+        Uses `yfinance` with a short in-memory TTL cache.
 
         Args:
             symbol: Stock ticker symbol (e.g. "AAPL", "MSFT", "SPY").
