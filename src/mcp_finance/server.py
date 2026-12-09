@@ -20,7 +20,11 @@ from mcp_finance.quotes import (
     get_historical_data,
     get_quote_data,
 )
-from mcp_finance.skills import build_skills_extension, register_skill_resources
+from mcp_finance.skills import (
+    build_skills_extension,
+    get_skill_version,
+    register_skill_resources,
+)
 
 
 def build_allowed_hosts() -> list[str]:
@@ -70,7 +74,11 @@ def build_mcp_server(
     Returns:
         Configured `MCPServer` ready to be served over Streamable HTTP.
     """
-    mcp = MCPServer("mcp-finance-server", extensions=[build_skills_extension()])
+    mcp = MCPServer(
+        "mcp-finance-server",
+        version=get_skill_version(),
+        extensions=[build_skills_extension()],
+    )
     register_skill_resources(mcp)
 
     @mcp.tool()
