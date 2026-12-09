@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import pytest
+from yfinance import cache as yf_cache
 
 from mcp_finance.quotes import (
     DailyBar,
@@ -129,3 +133,11 @@ async def test_historical_date_validation() -> None:
 async def test_invalid_symbol_rejected() -> None:
     with pytest.raises(QuoteError, match="Invalid ticker symbol"):
         await get_quote_data("AAPL; DROP TABLE")
+
+
+def test_yfinance_caches_use_temp_dir() -> None:
+    """TzCache and CookieCache must open databases under the temp dir (writable on Vercel)."""
+    temp_dir = Path(tempfile.gettempdir())
+    for db in (yf_cache.get_tz_cache().get_db(), yf_cache.get_cookie_cache().get_db()):
+        assert db is not None
+        assert Path(db.database).is_relative_to(temp_dir)
