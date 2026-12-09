@@ -74,9 +74,8 @@ def build_mcp_server(
     @mcp.tool()
     async def get_quote(symbol: str) -> dict[str, Any]:
         """Get the latest stock price and recent 5-day daily OHLCV bars for a ticker symbol.
-
-        Uses `yfinance` with a short in-memory TTL cache.
-
+        Use this tool to get the latest stock price and recent 5-day daily OHLCV bars for a
+        ticker symbol.
         Args:
             symbol: Stock ticker symbol (e.g. "AAPL", "MSFT", "SPY").
 
@@ -97,8 +96,8 @@ def build_mcp_server(
         start: str | None = None,
         end: str | None = None,
     ) -> dict[str, Any]:
-        """Get historical OHLCV price bars for a stock ticker using `yfinance`.
-
+        """Get historical OHLCV price bars for a stock ticker.
+        Use this tool to get historical pricing information for a stock ticker.
         Specify either `period` (default `"1mo"`) or an explicit `start` (and optional `end`)
         date in `YYYY-MM-DD` format. When `start` is provided, `period` is ignored.
 
