@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -301,6 +302,13 @@ async def test_audit_log_captures_http_400_and_tool_errors(
     assert entries[1]["error"] is not None
     assert "get_quote" in entries[1]["error"]
     assert "response" not in entries[1]
+
+
+def test_skill_header_version_is_quoted_so_yaml_and_text_parsers_agree() -> None:
+    """Unquoted `version: 1.0` is YAML float 1.0, but the listing exposes the string '1.0'."""
+    root = Path(__file__).resolve().parents[1]
+    header = (root / "skills" / "stock-analysis" / "SKILL.md").read_text(encoding="utf-8")
+    assert 'version: "1.0"' in header.splitlines()[:6]
 
 
 def test_build_log_record_extracts_skill_text_and_version() -> None:

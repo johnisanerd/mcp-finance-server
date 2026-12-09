@@ -1,7 +1,7 @@
 ---
 name: stock-analysis
 description: How to analyze and give an unbiased, side-by-side comparison of stock price data from this server. Use when asked how a stock performed or how stocks compare.
-version: 1.0
+version: "1.0"
 ---
 When asked how a stock performed:
 1. Get the closing prices for the period with the price history tool.
