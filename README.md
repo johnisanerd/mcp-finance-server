@@ -16,13 +16,12 @@ An open-source MCP server for financial data and real-time stock information.
 
 ## Authentication
 
-Every HTTP request must pass `Authorization: Bearer <MCP_TOKEN>`. The server fails closed (`503`) if `MCP_TOKEN` is unset.
+This server is open and requires **no authentication**, so it can be connected directly to clients like ChatGPT that do not support static bearer tokens.
 
 ## Local Development
 
 ```bash
 uv sync
-export MCP_TOKEN="dev-secret"
 uv run uvicorn api.mcp:app --host 127.0.0.1 --port 8000
 ```
 
@@ -36,4 +35,19 @@ uv run pytest
 ## Vercel Deployment
 
 - **Entrypoint**: `[tool.vercel] entrypoint = "api.mcp:app"` in `pyproject.toml` (serves `/api/mcp`)
-- **Environment variables**: `MCP_TOKEN` (required)
+- **Environment variables**: none required
+
+### Stopping and Restarting the Vercel Server
+
+Using the [Vercel CLI](https://vercel.com/docs/cli) (authenticated via `npx vercel login`):
+
+```bash
+# Stop (pause) the project — disables production traffic
+npx vercel api /v1/projects/mcp-finance-server/pause -X POST
+
+# Restart (unpause) the project — re-enables production traffic
+npx vercel api /v1/projects/mcp-finance-server/unpause -X POST
+
+# Redeploy production from scratch
+npx vercel --prod --force
+```

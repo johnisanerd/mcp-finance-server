@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
-from mcp_finance.auth import BearerTokenMiddleware
 from mcp_finance.quotes import (
     HistoricalResult,
     Interval,
@@ -137,16 +135,14 @@ def create_asgi_app(
     streamable_http_path: str = "/api/mcp",
     quote_cache: TTLCache[QuoteResult] | None = None,
     history_cache: TTLCache[HistoricalResult] | None = None,
-    token_getter: Callable[[], str] | None = None,
     allowed_hosts: list[str] | None = None,
 ) -> ASGIApp:
-    """Create the stateless Streamable HTTP ASGI application wrapped in Bearer auth.
+    """Create the open, stateless Streamable HTTP ASGI application.
 
     Args:
         streamable_http_path: Route path served by the Streamable HTTP transport.
         quote_cache: Optional `TTLCache` instance for `get_quote`.
         history_cache: Optional `TTLCache` instance for `get_historical_prices`.
-        token_getter: Optional callable returning the expected Bearer token.
         allowed_hosts: Optional explicit DNS-rebinding host allowlist.
 
     Returns:
@@ -157,10 +153,9 @@ def create_asgi_app(
         enable_dns_rebinding_protection=True,
         allowed_hosts=allowed_hosts if allowed_hosts is not None else build_allowed_hosts(),
     )
-    starlette_app = mcp.streamable_http_app(
+    return mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
         streamable_http_path=streamable_http_path,
         transport_security=security,
     )
-    return BearerTokenMiddleware(starlette_app, token_getter=token_getter)

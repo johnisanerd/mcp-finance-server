@@ -1,4 +1,4 @@
-"""End-to-end ASGI tests for MCP auth, get_quote, and get_historical_prices."""
+"""End-to-end ASGI tests for MCP get_quote and get_historical_prices."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ import pytest
 from mcp_finance.quotes import DailyBar, HistoricalResult, QuoteResult
 from mcp_finance.server import create_asgi_app
 
-TEST_TOKEN = "test-secret-token"
 COMMON_HEADERS = {
     "Accept": "application/json, text/event-stream",
     "Content-Type": "application/json",
-    "Authorization": f"Bearer {TEST_TOKEN}",
 }
 
 
@@ -23,41 +21,6 @@ def _meta_2026() -> dict[str, Any]:
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
     }
-
-
-@pytest.mark.anyio
-async def test_auth_rejects_missing_wrong_and_unset_token() -> None:
-    app = create_asgi_app(token_getter=lambda: TEST_TOKEN)
-    async with (
-        app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://127.0.0.1",
-        ) as client,
-    ):
-        r_missing = await client.post("/api/mcp", json={})
-        r_wrong = await client.post(
-            "/api/mcp",
-            headers={"Authorization": "Bearer wrong-token"},
-            json={},
-        )
-    assert r_missing.status_code == 401
-    assert r_wrong.status_code == 401
-
-    app_unset = create_asgi_app(token_getter=lambda: "")
-    async with (
-        app_unset._app.router.lifespan_context(app_unset._app),  # type: ignore[attr-defined]
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app_unset),
-            base_url="http://127.0.0.1",
-        ) as client,
-    ):
-        r_unset = await client.post(
-            "/api/mcp",
-            headers={"Authorization": f"Bearer {TEST_TOKEN}"},
-            json={},
-        )
-    assert r_unset.status_code == 503
 
 
 @pytest.mark.anyio
@@ -84,9 +47,9 @@ async def test_get_quote_tool_via_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("mcp_finance.server.get_quote_data", fake_get_quote_data)
 
-    app = create_asgi_app(token_getter=lambda: TEST_TOKEN)
+    app = create_asgi_app()
     async with (
-        app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
+        app.router.lifespan_context(app),  # type: ignore[attr-defined]
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://127.0.0.1",
@@ -144,9 +107,9 @@ async def test_get_historical_prices_tool_via_mcp(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr("mcp_finance.server.get_historical_data", fake_get_historical_data)
 
-    app = create_asgi_app(token_getter=lambda: TEST_TOKEN)
+    app = create_asgi_app()
     async with (
-        app._app.router.lifespan_context(app._app),  # type: ignore[attr-defined]
+        app.router.lifespan_context(app),  # type: ignore[attr-defined]
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://127.0.0.1",
