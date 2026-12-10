@@ -4,6 +4,7 @@ description: How to analyze and give an unbiased, side-by-side comparison of sto
 version: "1.0"
 ---
 When asked how a stock performed:
+
 1. Get the closing prices for the period with the price history tool.
 2. Compute the percent change from the first close to the last close. State the dates used.
 3. If a comparison is asked for, get the same figures for each stock and compare them over the same dates.
